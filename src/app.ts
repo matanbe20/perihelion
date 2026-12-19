@@ -14,7 +14,7 @@ const D = 86400, Y = D * 365.25; const RATES = [1, 10, 60, 300, 1800, 3600, 6 * 
 const I = (p: string) => `<svg viewBox="0 0 24 24" aria-hidden="true">${p}</svg>`;
 const ICON = {
   tour: I('<path d="M4 19c4-1 3-7 7-8s5 3 9-6"/><circle cx="4" cy="19" r="1.6"/><circle cx="20" cy="5" r="1.6"/>'), event: I('<circle cx="10" cy="13" r="6.5"/><path d="M14 4.5a6.5 6.5 0 0 1 4 11.5"/>'), layers: I('<path d="M12 4 3 9l9 5 9-5zM3 14l9 5 9-5"/>'), scale: I('<circle cx="6" cy="15" r="2.5"/><circle cx="15.5" cy="12" r="6"/>'),
-  search: I('<circle cx="10.5" cy="10.5" r="6"/><path d="m15 15 5 5"/>'), sound: I('<path d="M5 10v4h3l4 3.5v-11L8 10zM15.5 9.5a4 4 0 0 1 0 5M18 7a7.5 7.5 0 0 1 0 10"/>'), photo: I('<path d="M4 8h3l1.5-2.5h7L17 8h3v11H4z"/><circle cx="12" cy="13" r="3.4"/>'), info: I('<circle cx="12" cy="12" r="8.5"/><path d="M12 11v5M12 7.6v.2"/>'),
+  search: I('<circle cx="10.5" cy="10.5" r="6"/><path d="m15 15 5 5"/>'), sound: I('<path d="M5 10v4h3l4 3.5v-11L8 10zM15.5 9.5a4 4 0 0 1 0 5M18 7a7.5 7.5 0 0 1 0 10"/><path class="mute" d="M4 4l16 16"/>'), photo: I('<path d="M4 8h3l1.5-2.5h7L17 8h3v11H4z"/><circle cx="12" cy="13" r="3.4"/>'), info: I('<circle cx="12" cy="12" r="8.5"/><path d="M12 11v5M12 7.6v.2"/>'),
   play: I('<path d="M8 5.5v13l10-6.5z" class="f"/>'), pause: I('<path d="M8 5.5v13M16 5.5v13" stroke-width="3"/>'), x: I('<path d="m6 6 12 12M18 6 6 18"/>'), slow: I('<path d="M12 6v12L4 12zM20 6v12l-8-6z" class="f"/>'), fast: I('<path d="M12 6v12l8-6zM4 6v12l8-6z" class="f"/>'), next: I('<path d="m9 5 7 7-7 7"/>'), prev: I('<path d="m15 5-7 7 7 7"/>'),
 };
 const num = (v: number, d = 0) => v.toLocaleString('en-US', { maximumFractionDigits: d, minimumFractionDigits: d });
@@ -66,7 +66,7 @@ export class App {
     if (d.layer) { const k = d.layer as keyof Layers; this.e.layers[k] = !this.e.layers[k]; t.setAttribute('aria-checked', String(this.e.layers[k])); return; }
     if (d.scale) { this.endTour(); this.scale(d.scale as ScaleMode); return; } if (d.frame) { this.setFrame(d.frame as FrameMode); return; } if (d.ecl) { this.nextEclipse(d.ecl as 'solar' | 'lunar'); return; }
     switch (d.act) {
-      case 'home': this.endTour(); this.fly('earth'); break; case 'search': this.find(!!$(".find").hidden); break; case 'sound': t.setAttribute('aria-pressed', String(this.audio.toggle())); break; case 'photo': this.photo(); break; case 'about': this.openDrawer(this.drawer === 'about' ? '' : 'about'); break;
+      case 'home': this.endTour(); this.fly('earth'); break; case 'search': this.find(!!$(".find").hidden); break; case 'sound': localStorage.setItem('music', this.audio.toggle() ? 'on' : 'off'); this.syncSound(); break; case 'photo': this.photo(); break; case 'about': this.openDrawer(this.drawer === 'about' ? '' : 'about'); break;
       case 'date': { const f = $('.datef'); f.hidden = !f.hidden; if (!f.hidden) { const i = $<HTMLInputElement>('.datef input'), y = yearOf(this.e.ut); i.value = y > 1 && y < 9999 ? toDate(this.e.ut).toISOString().slice(0, 16) : ''; i.focus(); } break; }
       case 'now': this.time(fromDate(new Date()), 1); this.toast('Live: positions for this moment'); break; case 'play': this.e.paused = !this.e.paused; this.syncTime(); break; case 'slower': this.step(-1); break; case 'faster': this.step(1); break;
       case 'close-drawer': this.openDrawer(''); break; case 'panel': this.panelOpen = !this.panelOpen; this.layout(); break; case 'cut': this.toggleCut(); break; case 'tour-next': this.tourGo(1); break; case 'tour-prev': this.tourGo(-1); break; case 'tour-end': this.endTour(); break;
@@ -107,6 +107,7 @@ export class App {
       ${kids.length || sib.length ? `<h3>${kids.length ? 'Around it' : 'Neighbours'}</h3><div class="chips">${(kids.length ? kids : sib).map((k) => `<button data-go="${k.id}" style="--c:${k.def.accent}">${k.def.name}</button>`).join('')}</div>` : ''}</div>`;
     const ty = b.id === 'sun'; $('.l-earth').hidden = ty || b.id === 'earth'; $('.l-speed').hidden = ty; $('.l-light').hidden = ty; this.live(); this.layout(); document.querySelectorAll<HTMLElement>('.rail [data-go]').forEach((x) => x.classList.toggle('cur', x.dataset.go === b.id || x.dataset.go === b.def.parent)); this.syncFrame();
   }
+  syncSound() { $('[data-act=sound]').setAttribute('aria-pressed', String(this.audio.on)); }
   /** where the camera is, most specific first; used to choose the music */
   private mood(): string[] { const r = this.e.rig, b = r.target, far = r.dist > (2.5 * AU) / 1000 || (!b.parent && this.e.sim.sunDistAU(b) > 32); return far ? ['deep'] : b.id === 'sun' ? ['sun'] : [b.id, ...(b.parent ? [b.parent.id] : []), 'planets']; }
   private live() {
@@ -141,7 +142,7 @@ export class App {
     }); addEventListener('resize', () => { this.e.resize(); this.layout(); });
   }
   private touch() { this.idle = 0; this.touched = true; $('.title').classList.remove('on'); }
-  intro(full = true) { document.body.classList.add('ready'); const r = this.e.rig; this.e.sim.update(this.e.ut); if (!full) { r.place(this.body('earth'), { zoom: 1.12, phase: 1.12, pitch: 0.24 }); return; } r.place(this.body('earth'), { zoom: Math.log(2600), phase: 0.5, pitch: 0.5 }); r.flyTo(this.body('earth'), { zoom: 1.12, phase: 1.12, pitch: 0.24 }, 7.5); $('.title').classList.add('on'); setTimeout(() => $('.title').classList.remove('on'), 6800); }
+  intro(full = true) { document.body.classList.add('ready'); this.audio.autoStart(() => this.syncSound()); const r = this.e.rig; this.e.sim.update(this.e.ut); if (!full) { r.place(this.body('earth'), { zoom: 1.12, phase: 1.12, pitch: 0.24 }); return; } r.place(this.body('earth'), { zoom: Math.log(2600), phase: 0.5, pitch: 0.5 }); r.flyTo(this.body('earth'), { zoom: 1.12, phase: 1.12, pitch: 0.24 }, 7.5); $('.title').classList.add('on'); setTimeout(() => $('.title').classList.remove('on'), 6800); }
   private frame(dt: number) {
     const e = this.e; this.labels.update(); this.tick += dt; if (this.tick > 0.12) { this.tick = 0; this.audio.at(this.mood()); const f = fmtDate(e.ut); $('.date strong').textContent = f.date; $('.date small').textContent = `${f.time} UTC`; this.live(); this.rail(); if (e.paused && $('.speed output').textContent !== 'Paused') this.syncTime(); $('.nowb').classList.toggle('live', Math.abs(e.ut - fromDate(new Date())) < 0.0005 && e.rate === 1 && !e.paused); document.body.classList.toggle('observing', !!e.rig.obs); }
     this.idle += dt; if ((!this.touched || this.tour) && !e.rig.flight && !e.rig.obs) e.rig.drift = this.tour ? 0.022 : 0.012;

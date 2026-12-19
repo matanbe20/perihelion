@@ -2,7 +2,7 @@ import { Ambient } from './audio';
 
 /** Any audio file dropped into /music is picked up here, no code change needed. */
 const FILES = import.meta.glob('../music/*.{mp3,m4a,ogg,opus,wav,flac}', { query: '?url', import: 'default', eager: true }) as Record<string, string>;
-const FADE = 5;
+const FADE = 5, VOLUME = 0.5;
 interface Track { name: string; url: string; tags: string[] }
 interface Deck { track: Track; el: HTMLAudioElement; gain: GainNode; done: boolean }
 
@@ -22,6 +22,12 @@ export class Music {
     this.on = !this.on; if (!this.tracks.length) { this.ambient.toggle(); return this.on; }
     if (this.on) { this.ctx ??= new AudioContext(); void this.ctx.resume(); this.next(); } else { this.fadeOut(1.2); this.deck = null; } return this.on;
   }
+  /** On by default: starts now if the browser allows it, otherwise on the first click, tap or key. A visitor who mutes stays muted. */
+  autoStart(changed: () => void) {
+    if (localStorage.getItem('music') === 'off') return; const ev = ['pointerdown', 'pointerup', 'keydown'] as const, done = () => ev.forEach((e) => removeEventListener(e, go, true));
+    const go = (e: Event) => { if (this.on || localStorage.getItem('music') === 'off') return done(); const k = (e as KeyboardEvent).key; if ((e.target as Element | null)?.closest?.('[data-act=sound]') || k === 'm' || k === 'M') return; if (navigator.userActivation && !navigator.userActivation.isActive) return; done(); this.toggle(); changed(); }; // the button and M do their own toggling
+    ev.forEach((e) => addEventListener(e, go, true)); const c = (this.ctx = new AudioContext()), early = () => { if (c.state !== 'running') return; c.onstatechange = null; done(); if (!this.on && localStorage.getItem('music') !== 'off') { this.toggle(); changed(); } }; c.onstatechange = early; early();
+  }
   /** most specific place first, e.g. ['io', 'jupiter', 'planets']; waits a few seconds so quick hops do not restart the music */
   at(place: string[]) {
     const k = place.join(); if (k !== this.place.join()) { this.place = place; this.since = performance.now(); return; }
@@ -32,7 +38,7 @@ export class Music {
     const c = this.ctx!, pool = poolFor(this.tracks, this.place); if (!pool.length) { this.deck = null; if (this.on && !this.ambient.on) this.ambient.toggle(); return; }
     const pick = pool.filter((t) => t.name !== this.last), list = pick.length ? pick : pool, track = list[Math.floor(Math.random() * list.length)]; this.last = track.name; const first = !this.deck; this.fadeOut(FADE);
     const el = new Audio(track.url), gain = c.createGain(); gain.gain.value = 0; c.createMediaElementSource(el).connect(gain).connect(c.destination); const d: Deck = (this.deck = { track, el, gain, done: false });
-    el.addEventListener('playing', () => { const t = c.currentTime; gain.gain.setValueAtTime(0, t); gain.gain.linearRampToValueAtTime(0.7, t + (first ? 2 : FADE)); }, { once: true });
+    el.addEventListener('playing', () => { const t = c.currentTime; gain.gain.setValueAtTime(0, t); gain.gain.linearRampToValueAtTime(VOLUME, t + (first ? 2 : FADE)); }, { once: true });
     el.addEventListener('timeupdate', () => { if (!d.done && this.on && el.duration - el.currentTime < Math.min(FADE, el.duration / 4)) this.next(); });
     el.addEventListener('ended', () => { if (!d.done && this.on) this.next(); });
     el.addEventListener('error', () => { if (d.done) return; d.done = true; console.warn('could not play', track.name); this.tracks = this.tracks.filter((x) => x !== track); if (this.on) { this.deck = null; this.next(); } });
